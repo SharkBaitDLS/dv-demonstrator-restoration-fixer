@@ -139,7 +139,8 @@ internal static class SettingsGUI
         var earlyGarages = DV.LocoRestoration.LocoRestorationController.allLocoRestorationControllers
             .Count(c => c != null && WorldState.GarageUnlockedEarly(c));
         var strandedParts = PartsOrderReset.Read().StrandedCars;
-        if (lost == 0 && reset == 0 && earlyGarages == 0 && strandedParts == 0) return;
+        var missingOwned = OwnedVehicleCleanup.Read().Count;
+        if (lost == 0 && reset == 0 && earlyGarages == 0 && strandedParts == 0 && missingOwned == 0) return;
 
         GUILayout.BeginVertical(GUI.skin.box);
         if (lost > 0)
@@ -155,6 +156,11 @@ internal static class SettingsGUI
         {
             GUILayout.Label($"{strandedParts} car(s) are carrying parts that no demonstrator is waiting for. "
                 + $"They can be emptied under \"{Modes[1]}\".", GUILayout.ExpandWidth(true));
+        }
+        if (missingOwned > 0)
+        {
+            GUILayout.Label($"{missingOwned} cars(s) in the career manager's owned vehicles no longer exist. "
+                + $"They can be cleared under \"{Modes[1]}\".", GUILayout.ExpandWidth(true));
         }
         GUILayout.EndVertical();
         GUILayout.Space(6);
@@ -181,6 +187,27 @@ internal static class SettingsGUI
         GUILayout.Label("Empties every car hauling restoration parts back to the warehouse and puts each paid-for "
             + "order back at the loading track, ready to be picked up again. Use this if a DM1U or flatcar is "
             + "stuck with parts cargo that won't deliver.", GUILayout.ExpandWidth(true));
+    }
+
+    private static void DrawOwnedVehicleCleanup()
+    {
+        var missing = OwnedVehicleCleanup.Read();
+        if (missing.Count == 0) return;
+
+        GUILayout.Space(6);
+        GUILayout.Label("Owned vehicles", Bold);
+        GUILayout.Label($"{missing.Count} cars(s) listed in the career manager no longer exist: "
+            + $"{string.Join(", ", missing)}.", GUILayout.ExpandWidth(true));
+
+        if (GUILayout.Button("Clear missing cars", GUILayout.Width(ButtonWidth)))
+        {
+            _lastOutcomeHeading = "Last change, missing cars cleared by hand:";
+            Main.Logger.Log("Clearing missing cars from the owned vehicles by hand.");
+            _lastOutcome = OwnedVehicleCleanup.Apply();
+        }
+
+        GUILayout.Label("Removes cars from the career manager's owned vehicles that aren't in the world "
+            + "and that no garage or restoration will ever bring back", GUILayout.ExpandWidth(true));
     }
 
     private static bool WasFurtherAlong(string saveId) =>
@@ -262,6 +289,7 @@ internal static class SettingsGUI
 
         var request = AdvanceView.Draw();
         DrawPartsReset();
+        DrawOwnedVehicleCleanup();
         if (request is not { } advance) return;
 
         if (advance.State is not { } state)

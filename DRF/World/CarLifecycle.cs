@@ -19,6 +19,9 @@ internal static class CarLifecycle
     private static readonly FieldInfo? BlockerTrainField =
         AccessTools.Field(typeof(LocoZoneBlocker), "train");
 
+    private static readonly FieldInfo? DeletedUniqueField =
+        AccessTools.Field(typeof(CarSpawner), "deletedUniqueCarLiveryToLastCarState");
+
     internal static IEnumerable<LocoZoneBlocker> BlockersFor(TrainCar? car)
     {
         if (car == null) yield break;
@@ -112,20 +115,30 @@ internal static class CarLifecycle
     // to be dropped by hand on both sides of a restore.
     internal static string? ForgetDeletedUnique(TrainCarLivery? livery)
     {
-        var spawner = SingletonBehaviour<CarSpawner>.Instance;
-        if (livery == null
-            || AccessTools.Field(typeof(CarSpawner), "deletedUniqueCarLiveryToLastCarState")
-                ?.GetValue(spawner) is not IDictionary deleted
-            || !deleted.Contains(livery))
-        {
-            return null;
-        }
+        if (livery == null || DeletedUniqueStash() is not { } deleted || !deleted.Contains(livery)) return null;
 
         var stashedId = (deleted[livery] as JObject)?.GetString("id");
         deleted.Remove(livery);
         if (stashedId != null) SingletonBehaviour<IdGenerator>.Instance.UnReserveCarId(stashedId);
         return stashedId;
     }
+
+    // The livery each deleted unique car's state is stashed under, by its number, or null if it can't be read.
+    internal static IReadOnlyDictionary<string, TrainCarLivery>? DeletedUniques()
+    {
+        if (DeletedUniqueStash() is not { } deleted) return null;
+
+        var liveries = new Dictionary<string, TrainCarLivery>(StringComparer.Ordinal);
+        foreach (DictionaryEntry stashed in deleted)
+        {
+            if (stashed.Key is TrainCarLivery livery && (stashed.Value as JObject)?.GetString("id") is { } id)
+                liveries[id] = livery;
+        }
+        return liveries;
+    }
+
+    private static IDictionary? DeletedUniqueStash() =>
+        DeletedUniqueField?.GetValue(SingletonBehaviour<CarSpawner>.Instance) as IDictionary;
 
     // Rebuilds a delegate equal to one the game subscribed itself, so it can be unsubscribed by value.
     internal static T DelegateFor<T>(object target, string method) where T : Delegate =>
